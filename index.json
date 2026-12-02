@@ -1,5 +1,7 @@
 {
   "version": 1,
   "replies": [
+    {"slot": 0, "to": "テスト", "type": "public", "date": "2026-12-02"},
+    {"slot": 1, "to": "[1] Local Player", "type": "dm", "date": "2026-12-02"}
   ]
 }
