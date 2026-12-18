@@ -1,11 +1,12 @@
 {
   "version": 2,
-  "next_id": 2,
+  "next_id": 3,
   "entries": [
     {"id": 0, "to": "chakapo", "date": "2026-12-18", "letter": "src/letter_000.png", "reply": "src/reply_000.png"},
-    {"id": 1, "to": "chakapo", "date": "2026-12-18", "letter": "src/letter_001.png", "reply": "src/reply_001.png", "msg": "1583470669050413116_0"}
+    {"id": 1, "to": "chakapo", "date": "2026-12-18", "letter": "src/letter_001.png", "reply": "src/reply_001.png", "msg": "1583470669050413116_0"},
+    {"id": 2, "to": "chakapo", "date": "2026-12-18", "letter": "src/letter_002.png", "reply": "src/reply_002.png", "msg": "1583490481126375524_0"}
   ],
   "pages": [
-    {"rev": 3, "sha": "b3c1c73b31020f4378817fa09ad3870a86fc0b64"}
+    {"rev": 4, "sha": "2410c61fb854d40ffd2feef97922fb91e76fde87"}
   ]
 }
