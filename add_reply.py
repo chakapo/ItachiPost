@@ -6,6 +6,7 @@
   python add_reply.py add "表示名" --letter a.png --reply b.png --date 2026-12-20
   python add_reply.py list                                             # 登録済みの一覧
   python add_reply.py remove 3                                         # 番号 3 の組を外す（元画像は src/ に残る）
+  python add_reply.py pin 3 / unpin 3                                  # ピン留め（表示数の上限を超えても掲示板に残す）
   python add_reply.py build                                            # ページ画像と index.json を作り直すだけ
 
 仕組み:
@@ -15,6 +16,9 @@
   - index.json はワールドが読む目次です。中身が変わったページは rev が 1 増え、ワールドが読み直します。
 
 同じ表示名に 7 日以内のお返事があると警告して止まります（--force で無視）。
+
+表示数（2026-12-18）: 掲示板に載るのは「新しい順に SHOW 組」＋「ピン留めした組」だけ。
+それより古い組は entries.json と src/ に残り、ページ画像からだけ外れます（unpin や上限変更で戻せます）。
 """
 import argparse
 import datetime
@@ -38,6 +42,7 @@ CELL_W, CELL_H = 1024, 682
 PAGE_W, PAGE_H = CELL_W * 2, CELL_H * PER_PAGE   # 2048 x 2046（VRChat の上限 2048 以内）
 PAD = 14              # セルの内側の余白（隣のセルがにじまないように）
 DAYS = 7
+SHOW = 15             # 掲示板に載せる新しい組の数（ピン留めは別枠）
 
 
 # ------------------------------------------------------------------ data
@@ -89,8 +94,16 @@ def render_page(entries):
     return buf.getvalue()
 
 
-def build(data):
+def visible(data):
+    """新しい SHOW 組 + ピン留め. 古い順に並べて返す."""
     es = ordered(data)
+    plain = [e for e in es if not e.get("pinned")]
+    keep = {e["id"] for e in plain[-SHOW:]} | {e["id"] for e in es if e.get("pinned")}
+    return [e for e in es if e["id"] in keep]
+
+
+def build(data):
+    es = visible(data)
     pages = [es[i:i + PER_PAGE] for i in range(0, len(es), PER_PAGE)]
     if len(pages) > SLOTS:
         sys.exit("ページが %d を超えました。Unity の slotCount と SLOTS を増やしてください" % SLOTS)
@@ -122,7 +135,9 @@ def build(data):
         lines.append("    " + json.dumps(p, ensure_ascii=False) + ("," if i < len(index_pages) - 1 else ""))
     lines += ["  ]", "}", ""]
     INDEX.write_text("\n".join(lines), encoding="utf-8", newline="\n")
-    print("ページ %d 枚（%d 組）。描き直したページ: %s" % (len(pages), len(es), ", ".join("page_%03d" % i for i in changed) or "なし"))
+    hidden = len(data["entries"]) - len(es)
+    print("ページ %d 枚（%d 組%s）。描き直したページ: %s" % (len(pages), len(es), "、表示外 %d 組" % hidden if hidden else "",
+                                                ", ".join("page_%03d" % i for i in changed) or "なし"))
 
 
 # ------------------------------------------------------------------ commands
@@ -164,7 +179,10 @@ def cmd_add(data, a):
             shutil.copyfile(src, ROOT / dst)
         else:
             Image.open(src).save(ROOT / dst, "PNG")
-    data["entries"].append({"id": n, "to": name, "date": date, "letter": letter, "reply": reply})
+    e = {"id": n, "to": name, "date": date, "letter": letter, "reply": reply}
+    if a.msg:
+        e["msg"] = a.msg              # Discord のメッセージ ID（返信ページが返信済みの判定に使う）
+    data["entries"].append(e)
     data["next_id"] = n + 1
     print("追加しました: 番号 %d / %s / %s" % (n, name, date))
     build(data)
@@ -174,10 +192,15 @@ def cmd_add(data, a):
 
 def cmd_list(data):
     es = ordered(data)
-    for i, e in enumerate(es):
+    shown = [e["id"] for e in visible(data)]
+    for e in es:
         miss = [k for k in ("letter", "reply") if not (ROOT / e[k]).exists()]
-        print("p%03d-%d  番号 %03d  %s  %s%s" % (i // PER_PAGE, i % PER_PAGE + 1, e["id"], e["date"], e["to"],
-                                              "  ← 画像なし: " + ",".join(miss) if miss else ""))
+        if e["id"] in shown:
+            i = shown.index(e["id"]); where = "p%03d-%d" % (i // PER_PAGE, i % PER_PAGE + 1)
+        else:
+            where = "表示外"
+        print("%-7s 番号 %03d  %s  %s%s%s" % (where, e["id"], e["date"], e["to"], "  [ピン]" if e.get("pinned") else "",
+                                           "  ← 画像なし: " + ",".join(miss) if miss else ""))
     if not es:
         print("（まだありません）")
     return 0
@@ -194,6 +217,20 @@ def cmd_remove(data, n):
     return 0
 
 
+def cmd_pin(data, n, on):
+    for e in data["entries"]:
+        if e["id"] == n:
+            if on:
+                e["pinned"] = True
+            else:
+                e.pop("pinned", None)
+            print("番号 %d を%sしました" % (n, "ピン留め" if on else "ピン留め解除"))
+            build(data)
+            return 0
+    print("番号 %d はありません" % n)
+    return 1
+
+
 def main():
     p = argparse.ArgumentParser(description="イタチ郵便局: お手紙とお返事のページ画像を作る")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -203,9 +240,13 @@ def main():
     pa.add_argument("--reply", required=True, help="お返事の画像")
     pa.add_argument("--date", help="既定は今日 (YYYY-MM-DD)")
     pa.add_argument("--force", action="store_true", help="7日ルールの警告を無視")
+    pa.add_argument("--msg", help="Discord のメッセージ ID（返信ページ用）")
     sub.add_parser("list", help="一覧")
     pr = sub.add_parser("remove", help="1組外す")
     pr.add_argument("id", type=int)
+    for c in ("pin", "unpin"):
+        pp = sub.add_parser(c, help="ピン留め" if c == "pin" else "ピン留め解除")
+        pp.add_argument("id", type=int)
     sub.add_parser("build", help="ページ画像と index.json を作り直す")
     a = p.parse_args()
     data = load()
@@ -215,6 +256,8 @@ def main():
         return cmd_list(data)
     if a.cmd == "remove":
         return cmd_remove(data, a.id)
+    if a.cmd in ("pin", "unpin"):
+        return cmd_pin(data, a.id, a.cmd == "pin")
     build(data)
     return 0
 
