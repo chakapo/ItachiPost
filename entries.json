@@ -6,6 +6,6 @@
     {"id": 1, "to": "chakapo", "date": "2026-12-18", "letter": "src/letter_001.png", "reply": "src/reply_001.png", "msg": "1583470669050413116_0"}
   ],
   "pages": [
-    {"rev": 2, "sha": "d954df4f114964da4e56fef003d4993e40fe475f"}
+    {"rev": 3, "sha": "b3c1c73b31020f4378817fa09ad3870a86fc0b64"}
   ]
 }

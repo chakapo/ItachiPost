@@ -217,6 +217,30 @@ def cmd_remove(data, n):
     return 0
 
 
+def cmd_redo(data, a):
+    """送ったお返事を描き直した画像に差し替える（番号・日付・並び順はそのまま）。"""
+    for e in data["entries"]:
+        if e["id"] == a.id:
+            break
+    else:
+        print("番号 %d はありません" % a.id)
+        return 1
+    if not Path(a.reply).exists():
+        sys.exit("返事の画像がありません: %s" % a.reply)
+    with Image.open(a.reply) as im:
+        im.verify()
+    dst = ROOT / e["reply"]
+    if Path(a.reply).suffix.lower() == ".png":
+        shutil.copyfile(a.reply, dst)
+    else:
+        Image.open(a.reply).save(dst, "PNG")
+    if a.to and a.to.strip():
+        e["to"] = a.to.strip()
+    print("番号 %d のお返事を差し替えました / %s" % (e["id"], e["to"]))
+    build(data)
+    return 0
+
+
 def cmd_pin(data, n, on):
     for e in data["entries"]:
         if e["id"] == n:
@@ -247,6 +271,10 @@ def main():
     for c in ("pin", "unpin"):
         pp = sub.add_parser(c, help="ピン留め" if c == "pin" else "ピン留め解除")
         pp.add_argument("id", type=int)
+    pd = sub.add_parser("redo", help="送ったお返事を差し替える")
+    pd.add_argument("id", type=int)
+    pd.add_argument("--reply", required=True, help="新しいお返事の画像")
+    pd.add_argument("--to", help="宛名も直すとき")
     sub.add_parser("build", help="ページ画像と index.json を作り直す")
     a = p.parse_args()
     data = load()
@@ -256,6 +284,8 @@ def main():
         return cmd_list(data)
     if a.cmd == "remove":
         return cmd_remove(data, a.id)
+    if a.cmd == "redo":
+        return cmd_redo(data, a)
     if a.cmd in ("pin", "unpin"):
         return cmd_pin(data, a.id, a.cmd == "pin")
     build(data)
