@@ -8,7 +8,7 @@
     {"id": 3, "to": "chakapo", "date": "2026-12-18", "letter": "src/letter_003.png", "reply": "src/reply_003.png", "msg": "1583499836672446565_0"}
   ],
   "pages": [
-    {"rev": 5, "sha": "e71404dfa6bca269cd3166439bf22c3ee3fc2986"},
-    {"rev": 1, "sha": "b33af5ddebeceb6ba31b9ca5babb7824af1d736c"}
+    {"rev": 6, "sha": "614098653dc7facc19479758d1e3da0c035ef211"},
+    {"rev": 2, "sha": "ee2339c1e3703d01d94a3f94ca8af4e87a595e27"}
   ]
 }
