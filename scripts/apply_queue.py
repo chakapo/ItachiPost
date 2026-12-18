@@ -5,6 +5,7 @@
   {"op": "add",   "id": "<投稿ID>", "msg": "<DiscordメッセージID>", "name": "宛名", "notify": true}
   {"op": "redo",  "id": "<投稿ID>", "name": "宛名"}
   {"op": "pin" | "unpin", "entry": 番号}
+  {"op": "remove", "entry": 番号}        掲示板から消す（src/ の画像も消す。その投稿は返信ページで「未返信」に戻る）
 処理できた依頼は消す。失敗した依頼は queue/failed/<qid>.json に理由を付けて残す（返信ページが表示する）。
 最後に git commit + push し、add で notify の依頼には Discord に「お返事が届いたよ」とだけ返信する（画像は貼らない）。
 
@@ -65,6 +66,17 @@ def handle(q, j):
     if op in ("pin", "unpin"):
         add_reply(op, str(int(j["entry"])))
         return "%s %03d" % (op, int(j["entry"])), None
+    if op == "remove":
+        n = int(j["entry"])
+        hit = [e for e in entries() if e["id"] == n]
+        if not hit:
+            raise RuntimeError("番号 %d はもう掲示板にありません" % n)
+        add_reply("remove", str(n))
+        for k in ("letter", "reply"):
+            f = ROOT / hit[0][k]
+            if f.exists():
+                f.unlink()
+        return "remove reply %03d (%s)" % (n, hit[0]["to"]), None
     raise RuntimeError("知らない依頼です: %r" % op)
 
 

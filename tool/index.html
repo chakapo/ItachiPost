@@ -140,6 +140,7 @@
     <button class="primary" id="startPaint">返事を描く</button>
     <button class="primary" id="redoBlank" style="display:none">描き直す（白紙から）</button>
     <button id="redoOver" style="display:none">前のお返事に描き足す</button>
+    <button id="removeBtn" class="danger" style="display:none">お返事を消す</button>
     <button id="skipBtn"></button>
     <span class="hint" id="doneNote"></span>
   </div>
@@ -408,6 +409,8 @@ async function select(p, keepPaint) {
     const open = mode => { redoMode = mode; $("#paint").classList.add("show"); $("#redoBlank").disabled = $("#redoOver").disabled = true; initPaint(); $("#paint").scrollIntoView({ behavior: "smooth" }); };
     $("#redoBlank").onclick = () => open("blank");
     $("#redoOver").onclick = () => open("over");
+    $("#removeBtn").style.display = "";
+    $("#removeBtn").onclick = ev => removeEntry({ id: p.entry, to: p.name || p.author }, ev.target);
   }
   $("#fixCrop").onclick = () => cropMode(true);
   $("#cropCancel").onclick = () => cropMode(false);
@@ -567,6 +570,19 @@ async function send() {
   } catch (e) { log.textContent = "失敗しました:\n" + e.message; $("#pvGo").disabled = false; $("#pvGo").textContent = "もう一度"; }
 }
 
+// ---------------------------------------------------------------- remove (12/19)
+// 掲示板から1組消す。apply_queue.py が add_reply.py remove + src/ の画像を消す。お手紙は「未返信」に戻る。
+// Discord に送ったお知らせは消えない。
+async function removeEntry(e, btn) {
+  if (!confirm(`番号 ${e.id}（${e.to} さんへ）のお返事を、掲示板から消しますか？\nお手紙は「未返信」に戻ります。Discord のお知らせは消えません。`)) return;
+  btn.disabled = true; const label = btn.textContent; btn.textContent = "送っています…";
+  const qid = `${Date.now()}_remove_${e.id}`;
+  try {
+    await commitFiles(PUB, [{ path: `queue/${qid}.json`, b64: textToB64(JSON.stringify({ op: "remove", entry: e.id }) + "\n") }], `queue remove ${e.id}`);
+    btn.textContent = "受け付けました（2〜3分で掲示板から消えます）";
+  } catch (x) { alert(x.message); btn.disabled = false; btn.textContent = label; }
+}
+
 // ---------------------------------------------------------------- board (pins)
 function visibleIds() {   // add_reply.py の visible() と同じ: 新しい 15 組（ピン以外）+ ピン留め
   const es = entries.slice().sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id);
@@ -582,10 +598,11 @@ $("#tabBoard").onclick = async () => {
   const t = det.querySelector("table");
   for (const e of entries.slice().reverse()) {
     const tr = document.createElement("tr");
-    tr.innerHTML = `<td>${e.id}</td><td><img></td><td><img></td><td></td><td>${esc(e.date)}</td><td>${shown.has(e.id) ? "表示中" : "表示外"}</td><td><button>${e.pinned ? "ピン留め解除" : "ピン留め"}</button></td>`;
+    tr.innerHTML = `<td>${e.id}</td><td><img></td><td><img></td><td></td><td>${esc(e.date)}</td><td>${shown.has(e.id) ? "表示中" : "表示外"}</td><td><button>${e.pinned ? "ピン留め解除" : "ピン留め"}</button> <button class="danger">消す</button></td>`;
     tr.children[3].textContent = e.to;
     const imgs = tr.querySelectorAll("img");
     [e.letter, e.reply].forEach((path, i) => gh(`${repo(PUB)}/contents/${path}?ref=${BRANCH}`, { raw: "blob" }).then(b => imgs[i].src = URL.createObjectURL(b)).catch(() => {}));
+    tr.querySelector("button.danger").onclick = ev => removeEntry(e, ev.target);
     tr.querySelector("button").onclick = async ev => {
       ev.target.disabled = true; ev.target.textContent = "送っています…";
       const op = e.pinned ? "unpin" : "pin", qid = `${Date.now()}_${op}_${e.id}`;
