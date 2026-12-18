@@ -1,8 +1,10 @@
 {
   "version": 2,
-  "next_id": 0,
+  "next_id": 1,
   "entries": [
+    {"id": 0, "to": "chakapo", "date": "2026-12-18", "letter": "src/letter_000.png", "reply": "src/reply_000.png"}
   ],
   "pages": [
+    {"rev": 1, "sha": "c04d285ac14305121e490049593481d6bb6d37b5"}
   ]
 }
