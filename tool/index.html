@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>イタチ郵便局 返信ページ</title>
+<!--
+  イタチ郵便局 返信ページ（クラウド版, 2026-12-18）. GitHub Pages で配る静的ページ。秘密はこのファイルに入っていない。
+  - お手紙: 非公開リポジトリ ItachiPost-inbox の posts.json / inbox/*.jpg（Discord から Actions が取り込む）
+  - 手直し: ItachiPost-inbox の state.json（スキップ・切り抜きの四隅・宛名）
+  - 投稿:   公開リポジトリ ItachiPost の queue/ に依頼を 1 コミットで置く → Actions（apply.yml）が add_reply.py で処理して公開
+  - 鍵:     GitHub の fine-grained token（この 2 リポジトリだけ, Contents 読み書き + Actions 読み書き）。この端末の localStorage にだけ保存
+-->
+<style>
+  :root { --bg:#182226; --panel:#1f2b30; --line:#34444a; --cream:#faeed6; --gold:#e8c48c; --sub:#9fb0b4; --red:#a84c42; --blue:#385c94; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--cream); font-family:"Noto Sans JP","Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif; height:100vh; height:100dvh; display:flex; flex-direction:column; }
+  header { display:flex; align-items:center; gap:12px; padding:10px 18px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; color:var(--gold); }
+  header .src { color:var(--sub); font-size:13px; }
+  header .tabs { margin-left:auto; display:flex; gap:6px; }
+  button { font:inherit; color:var(--cream); background:#2c3b41; border:1px solid var(--line); border-radius:8px; padding:6px 14px; cursor:pointer; }
+  button:hover { border-color:var(--gold); }
+  button.on { background:var(--gold); color:#182226; border-color:var(--gold); }
+  button.primary { background:var(--blue); border-color:var(--blue); }
+  button.danger { background:var(--red); border-color:var(--red); }
+  button:disabled { opacity:.45; cursor:default; }
+  main { flex:1; display:flex; min-height:0; }
+  #list { width:270px; border-right:1px solid var(--line); overflow-y:auto; flex:none; }
+  .filter { display:flex; gap:4px; padding:8px; position:sticky; top:0; background:var(--bg); z-index:1; }
+  .filter button { flex:1; padding:4px 0; font-size:12px; }
+  .item { display:flex; gap:10px; padding:8px 10px; border-bottom:1px solid #26343a; cursor:pointer; }
+  .item:hover { background:#22313a; }
+  .item.sel { background:#2b3d46; }
+  .item img, .item .ph { width:84px; height:56px; object-fit:cover; border-radius:4px; background:#fff; flex:none; }
+  .item .nm { font-size:14px; }
+  .item .tm { font-size:11px; color:var(--sub); }
+  .badge { display:inline-block; font-size:11px; padding:1px 6px; border-radius:6px; margin-top:3px; }
+  .b-new { background:var(--gold); color:#182226; } .b-replied { background:#3c6b4c; } .b-skipped { background:#555; } .b-queued { background:#385c94; } .b-failed { background:var(--red); }
+  #detail { flex:1; overflow:auto; padding:18px 24px; }
+  .empty { color:var(--sub); margin-top:80px; text-align:center; line-height:1.8; }
+  .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
+  .row label { color:var(--sub); font-size:13px; }
+  input[type=text], input[type=password] { font:inherit; background:#11191c; color:var(--cream); border:1px solid var(--line); border-radius:6px; padding:5px 10px; width:240px; }
+  .pair { display:flex; gap:18px; align-items:flex-start; flex-wrap:wrap; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px; }
+  .stack { display:flex; flex-direction:column; min-width:0; }
+  .card h3 { margin:0 0 8px; font-size:13px; color:var(--gold); font-weight:600; }
+  #letterImg, #replyImg { width:510px; max-width:100%; aspect-ratio:3/2; background:#fff; display:block; border-radius:4px; }
+  #photoWrap { position:relative; display:inline-block; user-select:none; touch-action:none; }
+  #photo { max-width:min(560px, 100%); max-height:420px; display:block; }
+  #photoSvg { position:absolute; inset:0; width:100%; height:100%; }
+  .hint { color:var(--sub); font-size:12px; }
+  .note { background:#2a2420; border:1px solid #6b5132; border-radius:8px; padding:8px 12px; font-size:13px; margin-bottom:12px; white-space:pre-wrap; }
+  /* paint */
+  #paint { display:none; }
+  #paint.show { display:block; }
+  .tools { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:10px 0; }
+  .sw { width:30px; height:30px; border-radius:50%; border:2px solid transparent; cursor:pointer; padding:0; }
+  .sw.on { border-color:var(--gold); box-shadow:0 0 0 2px var(--bg) inset; }
+  #stage { position:relative; width:min(100%, 1020px); aspect-ratio:3/2; border-radius:6px; overflow:hidden; box-shadow:0 2px 12px #0008; touch-action:none; cursor:crosshair; -webkit-user-select:none; user-select:none; }
+  #stage canvas { position:absolute; inset:0; width:100%; height:100%; }
+  #pressure { width:120px; height:8px; background:#11191c; border-radius:4px; overflow:hidden; display:inline-block; vertical-align:middle; }
+  #pressure div { height:100%; width:0; background:var(--gold); }
+  /* modal */
+  #modal { position:fixed; inset:0; background:#000a; display:none; align-items:center; justify-content:center; padding:12px; }
+  #modal.show { display:flex; }
+  #modal .box { background:var(--panel); border:1px solid var(--gold); border-radius:12px; padding:20px; max-width:860px; max-height:100%; overflow:auto; }
+  #modal .prev { display:flex; flex-direction:column; gap:8px; }
+  #modal .prev img { width:420px; max-width:100%; aspect-ratio:3/2; background:#fff; border-radius:4px; }
+  pre.log { background:#11191c; padding:10px; border-radius:6px; font-size:12px; white-space:pre-wrap; max-height:220px; overflow:auto; }
+  #board table { border-collapse:collapse; }
+  #board td, #board th { padding:6px 12px; border-bottom:1px solid var(--line); text-align:left; font-size:14px; }
+  #board img { width:120px; aspect-ratio:3/2; object-fit:cover; background:#fff; border-radius:3px; }
+  #login { max-width:560px; margin:60px auto; line-height:1.8; }
+  #login input { width:100%; margin:8px 0; }
+  /* tablets / phones: list on top, everything one column */
+  @media (max-width: 900px) {
+    main { flex-direction:column; }
+    #list { width:auto; max-height:34vh; border-right:none; border-bottom:1px solid var(--line); }
+    #detail { padding:12px; }
+    .pair { flex-direction:column; }
+    #board img { width:80px; }
+    #board td, #board th { padding:4px 6px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>イタチ郵便局 返信ページ</h1>
+  <span class="src" id="src"></span>
+  <button id="reload">今すぐ取り込む</button>
+  <div class="tabs"><button id="tabPosts" class="on">お手紙</button><button id="tabBoard">掲示板（ピン留め）</button><button id="logout" title="この端末に保存した鍵を消す">鍵</button></div>
+</header>
+<main>
+  <div id="list"><div class="filter"><button data-f="new" class="on">未返信</button><button data-f="replied">返信済み</button><button data-f="skipped">スキップ</button><button data-f="all">全部</button></div><div id="items"></div></div>
+  <div id="detail"><div class="empty">左からお手紙を選んでください</div></div>
+</main>
+
+<div id="modal"><div class="box">
+  <h2 id="pvH" style="margin:0 0 12px;font-size:18px">この内容で投稿しますか？</h2>
+  <div class="row"><div class="prev"><span class="hint">お手紙</span><img id="pvLetter"><span class="hint">お返事</span><img id="pvReply"></div>
+    <div style="max-width:320px">
+      <p>宛名：<b id="pvName"></b></p>
+      <p class="hint">投稿すると GitHub で処理されて、ワールドの「作者からのお返事」掲示板に公開されます（2〜3分で反映）。</p>
+      <label id="dcWrap"><input type="checkbox" id="pvDiscord" checked> Discord に「お返事が届いたよ」とお知らせする<br><span class="hint">お返事の画像は貼りません（ワールドで見てもらうため）</span></label>
+      <pre class="log" id="pvLog" style="display:none"></pre>
+      <div class="row" style="margin-top:14px"><button class="primary" id="pvGo">投稿</button><button id="pvCancel">やめる</button></div>
+    </div></div>
+</div></div>
+
+<template id="tplLogin">
+  <div id="login">
+    <h2 style="color:var(--gold)">GitHub の鍵を入れてください</h2>
+    <p>この返信ページは、GitHub の鍵（fine-grained personal access token）で、お手紙の非公開リポジトリと掲示板のリポジトリを読み書きします。鍵はこの端末のブラウザにだけ保存されます。</p>
+    <input type="password" id="tokenIn" placeholder="github_pat_..." autocomplete="off">
+    <div class="row"><button class="primary" id="tokenSave">保存して開く</button><span class="hint" id="tokenMsg"></span></div>
+    <p class="hint">鍵の作り方は ItachiPost-inbox の README にあります。</p>
+  </div>
+</template>
+
+<template id="tplDetail">
+  <div id="noteBox"></div>
+  <div class="row">
+    <label>宛名（掲示板に「〇〇 さんへ」と出ます）</label><input type="text" id="name">
+    <span class="hint" id="meta"></span>
+  </div>
+  <div class="pair">
+    <div class="stack">
+      <div class="card"><h3>お手紙（切り抜き）</h3><img id="letterImg"></div>
+      <div class="card" id="replyCard" style="display:none;margin-top:12px"><h3 id="replyTitle">お返事</h3><img id="replyImg"></div>
+    </div>
+    <div class="card"><h3>元の写真　<button id="fixCrop" style="padding:2px 10px;font-size:12px">切り抜きを直す</button></h3>
+      <div id="photoWrap"><img id="photo"><svg id="photoSvg"></svg></div>
+      <div id="cropBar" class="row" style="display:none;margin-top:8px"><span class="hint">四隅の ● をドラッグ</span><button id="cropApply" class="primary">この範囲で切り抜く</button><button id="cropAuto">自動に戻す</button><button id="cropCancel">やめる</button></div>
+    </div>
+  </div>
+  <div class="row" style="margin-top:16px">
+    <button class="primary" id="startPaint">返事を描く</button>
+    <button class="primary" id="redoBlank" style="display:none">描き直す（白紙から）</button>
+    <button id="redoOver" style="display:none">前のお返事に描き足す</button>
+    <button id="skipBtn"></button>
+    <span class="hint" id="doneNote"></span>
+  </div>
+  <div id="paint">
+    <div class="tools">
+      <span id="colors"></span>
+      <label>太さ <input type="range" id="size" min="2" max="40" value="8"></label>
+      <button id="toolPen" class="on">ペン</button><button id="toolEraser">消しゴム</button>
+      <button id="undo">↶ 戻す</button><button id="redo">↷ やり直す</button><button id="clear" class="danger">全部消す</button>
+      <label><input type="checkbox" id="lines" checked> 罫線</label>
+      <span class="hint">筆圧 <span id="pressure"><div></div></span> <span id="ptype"></span></span>
+    </div>
+    <div id="stage"><canvas id="bgCv" width="1020" height="680"></canvas><canvas id="inkCv" width="1020" height="680"></canvas></div>
+    <div class="row" style="margin-top:12px"><button class="primary" id="postBtn">投稿</button><span class="hint">ペン（Apple Pencil・ペンタブ）なら筆圧が効きます（指・マウスは一定の太さ）</span></div>
+  </div>
+</template>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const OWNER = "chakapo", PUB = "ItachiPost", INB = "ItachiPost-inbox", BRANCH = "main";
+const SHOW = 15, DAYS = 7, OUT_W = 1020, OUT_H = 680;   // add_reply.py と同じ
+// ?api=... はテスト用（ローカルの偽 GitHub）。ふだんは api.github.com
+(() => { const a = new URLSearchParams(location.search).get("api"); if (a !== null) a ? localStorage.setItem("ipost_api", a) : localStorage.removeItem("ipost_api"); })();
+const API = localStorage.getItem("ipost_api") || "https://api.github.com";
+let TOKEN = localStorage.getItem("ipost_token") || "";
+
+let posts = [], filter = "new", cur = null, entries = [], state = null, queue = { pending: {}, failed: {} };
+const photoURL = {}, cropURL = {}, photoImg = {};
+
+// ---------------------------------------------------------------- GitHub API
+async function gh(path, opt = {}) {
+  const headers = { Authorization: "Bearer " + TOKEN, Accept: opt.raw ? "application/vnd.github.raw" : "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" };
+  if (opt.body) headers["Content-Type"] = "application/json";
+  const r = await fetch(API + path, { method: opt.method || "GET", headers, body: opt.body ? JSON.stringify(opt.body) : undefined, cache: "no-store" });
+  if (opt.allow404 && r.status === 404) return null;
+  if (!r.ok) {
+    let msg = r.status + " " + r.statusText; try { msg += " " + (await r.json()).message; } catch (_) {}
+    const e = new Error(msg); e.status = r.status; throw e;
+  }
+  if (r.status === 204) return null;
+  return opt.raw === "blob" ? r.blob() : opt.raw ? r.text() : r.json();
+}
+const repo = r => `/repos/${OWNER}/${r}`;
+const b64ToText = b => new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\n/g, "")), c => c.charCodeAt(0)));
+function textToB64(t) { const u = new TextEncoder().encode(t); let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }
+async function getJSON(r, path, fallback) {
+  const j = await gh(`${repo(r)}/contents/${path}?ref=${BRANCH}`, { allow404: fallback !== undefined });
+  if (!j) return { data: fallback, sha: null };
+  return { data: JSON.parse(b64ToText(j.content)), sha: j.sha };
+}
+async function listDir(r, path) { const j = await gh(`${repo(r)}/contents/${path}?ref=${BRANCH}`, { allow404: true }); return Array.isArray(j) ? j : []; }
+// state.json を読み直してから変更して書く（別の端末・Actions と重なっても上書きしない）
+async function updateState(fn) {
+  for (let i = 0; i < 4; i++) {
+    const s = await getJSON(INB, "state.json", { skipped: [], corners: {}, names: {} });
+    fn(s.data);
+    try {
+      await gh(`${repo(INB)}/contents/state.json`, { method: "PUT", body: { message: "state", branch: BRANCH, content: textToB64(JSON.stringify(s.data, null, 1) + "\n"), ...(s.sha ? { sha: s.sha } : {}) } });
+      state = s.data; return;
+    } catch (e) { if (e.status !== 409 && e.status !== 422) throw e; }
+  }
+  throw new Error("state.json を保存できませんでした（もう一度押してください）");
+}
+// 何枚かのファイルを 1 コミットで置く（queue の依頼 + 画像）
+async function commitFiles(r, files, message) {
+  const blobs = [];
+  for (const f of files) blobs.push({ path: f.path, mode: "100644", type: "blob", sha: (await gh(`${repo(r)}/git/blobs`, { method: "POST", body: { content: f.b64, encoding: "base64" } })).sha });
+  for (let i = 0; i < 4; i++) {
+    const ref = await gh(`${repo(r)}/git/ref/heads/${BRANCH}`);
+    const base = await gh(`${repo(r)}/git/commits/${ref.object.sha}`);
+    const tree = await gh(`${repo(r)}/git/trees`, { method: "POST", body: { base_tree: base.tree.sha, tree: blobs } });
+    const c = await gh(`${repo(r)}/git/commits`, { method: "POST", body: { message, tree: tree.sha, parents: [ref.object.sha] } });
+    try { await gh(`${repo(r)}/git/refs/heads/${BRANCH}`, { method: "PATCH", body: { sha: c.sha } }); return; }
+    catch (e) { if (e.status !== 422 && e.status !== 409) throw e; }   // 先に Actions が push した → 作り直す
+  }
+  throw new Error("コミットできませんでした（もう一度押してください）");
+}
+
+// ---------------------------------------------------------------- login
+function showLogin(msg) {
+  $("#list").style.display = "none"; $("#reload").style.display = "none";
+  const det = $("#detail"); det.innerHTML = ""; det.appendChild($("#tplLogin").content.cloneNode(true));
+  if (msg) $("#tokenMsg").textContent = msg;
+  $("#tokenSave").onclick = async () => {
+    TOKEN = $("#tokenIn").value.trim(); $("#tokenMsg").textContent = "確かめています…";
+    try { await gh(repo(INB)); await gh(repo(PUB)); }
+    catch (e) { $("#tokenMsg").textContent = "この鍵では開けませんでした（" + e.message + "）"; return; }
+    localStorage.setItem("ipost_token", TOKEN);
+    $("#list").style.display = ""; $("#reload").style.display = "";
+    det.innerHTML = '<div class="empty">左からお手紙を選んでください</div>'; loadPosts();
+  };
+}
+$("#logout").onclick = () => { if (confirm("この端末に保存した GitHub の鍵を消しますか？")) { localStorage.removeItem("ipost_token"); TOKEN = ""; showLogin(); } };
+
+// ---------------------------------------------------------------- data
+async function loadAll() {
+  const [p, s, e, qs, fs] = await Promise.all([
+    getJSON(INB, "posts.json", { posts: [] }), getJSON(INB, "state.json", { skipped: [], corners: {}, names: {} }),
+    getJSON(PUB, "entries.json", { entries: [] }), listDir(PUB, "queue"), listDir(PUB, "queue/failed")]);
+  state = s.data; entries = e.data.entries || [];
+  queue = { pending: {}, failed: {} };
+  // 依頼の中身（どの投稿か）は名前に入れてある: <時刻>_<op>_<投稿ID>.json
+  for (const f of qs) { const m = f.name.match(/^\d+_(add|redo)_(.+)\.json$/); if (m) queue.pending[m[2]] = m[1]; }
+  for (const f of fs) { const m = f.name.match(/^\d+_(add|redo)_(.+)\.json$/); if (m) queue.failed[m[2]] = f.path; }
+  const done = {}; for (const x of entries) if (x.msg) done[x.msg] = x.id;
+  posts = p.data.posts.map(x => {
+    const q = { ...x, corners: (state.corners || {})[x.id] || x.corners, autoCorners: x.corners };
+    q.name = (state.names || {})[x.id] || x.author;
+    q.entry = done[x.id] ?? null;
+    q.status = queue.pending[x.id] ? "queued" : q.entry !== null ? "replied" : queue.failed[x.id] ? "failed" : (state.skipped || []).includes(x.id) ? "skipped" : "new";
+    return q;
+  });
+}
+async function loadPosts() {
+  $("#items").innerHTML = '<div class="empty">読み込み中…</div>';
+  try {
+    await loadAll();
+    $("#src").textContent = "Discord #イタチへのおてがみ（1時間おきに自動で取り込み）";
+    renderList();
+    if (cur) { const p = posts.find(x => x.id === cur.id); if (p) select(p, true); }
+  } catch (e) {
+    if (e.status === 401) return showLogin("鍵が使えなくなっています。新しい鍵を入れてください");
+    $("#items").innerHTML = '<div class="empty">読み込めませんでした<br>' + esc(e.message) + '</div>';
+  }
+}
+function esc(s) { const d = document.createElement("div"); d.textContent = s; return d.innerHTML; }
+
+// 写真（非公開リポジトリ）→ object URL
+const photoJobs = {};
+function loadPhoto(p) { return photoJobs[p.id] || (photoJobs[p.id] = loadPhotoOnce(p).catch(e => { delete photoJobs[p.id]; throw e; })); }
+async function loadPhotoOnce(p) {
+  if (photoImg[p.id]) return photoImg[p.id];
+  const blob = await gh(`${repo(INB)}/contents/${p.photo}?ref=${BRANCH}`, { raw: "blob" });
+  photoURL[p.id] = URL.createObjectURL(blob);
+  const im = new Image();
+  await new Promise((ok, ng) => { im.onload = ok; im.onerror = () => ng(new Error("写真を開けません")); im.src = photoURL[p.id]; });   // decode() can stall in a background tab
+  return (photoImg[p.id] = im);
+}
+async function cropOf(p) {
+  if (cropURL[p.id]) return cropURL[p.id];
+  const c = warp(await loadPhoto(p), p.corners);
+  return (cropURL[p.id] = c.toDataURL("image/png"));
+}
+
+// ---------------------------------------------------------------- crop (perspective, same as server.py / PIL PERSPECTIVE)
+function solve(A, B) {
+  const n = B.length, M = A.map((r, i) => [...r, B[i]]);
+  for (let c = 0; c < n; c++) {
+    let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+    [M[c], M[p]] = [M[p], M[c]];
+    for (let r = 0; r < n; r++) if (r !== c) { const f = M[r][c] / M[c][c]; for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k]; }
+  }
+  return M.map((r, i) => r[n] / r[i]);
+}
+function warp(img, corners) {
+  const src = [[0, 0], [OUT_W, 0], [OUT_W, OUT_H], [0, OUT_H]], A = [], B = [];
+  src.forEach(([x, y], i) => { const [u, v] = corners[i]; A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); B.push(u); A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); B.push(v); });
+  const k = solve(A, B);
+  const sw = img.naturalWidth, sh = img.naturalHeight;
+  const sc = document.createElement("canvas"); sc.width = sw; sc.height = sh; const sg = sc.getContext("2d", { willReadFrequently: true }); sg.drawImage(img, 0, 0);
+  const S = sg.getImageData(0, 0, sw, sh).data;
+  const out = document.createElement("canvas"); out.width = OUT_W; out.height = OUT_H; const og = out.getContext("2d");
+  const O = og.createImageData(OUT_W, OUT_H), D = O.data;
+  for (let y = 0; y < OUT_H; y++) for (let x = 0; x < OUT_W; x++) {
+    const X = x + 0.5, Y = y + 0.5, w = k[6] * X + k[7] * Y + 1;
+    let u = (k[0] * X + k[1] * Y + k[2]) / w - 0.5, v = (k[3] * X + k[4] * Y + k[5]) / w - 0.5;
+    u = Math.max(0, Math.min(sw - 1.001, u)); v = Math.max(0, Math.min(sh - 1.001, v));
+    const x0 = u | 0, y0 = v | 0, fx = u - x0, fy = v - y0, i00 = (y0 * sw + x0) * 4, i10 = i00 + 4, i01 = i00 + sw * 4, i11 = i01 + 4, o = (y * OUT_W + x) * 4;
+    for (let c = 0; c < 3; c++) D[o + c] = (S[i00 + c] * (1 - fx) + S[i10 + c] * fx) * (1 - fy) + (S[i01 + c] * (1 - fx) + S[i11 + c] * fx) * fy;
+    D[o + 3] = 255;
+  }
+  og.putImageData(O, 0, 0);
+  return out;
+}
+
+// ---------------------------------------------------------------- list
+const LABEL = { new: "未返信", replied: "返信済み", skipped: "スキップ", queued: "反映待ち", failed: "失敗" };
+function renderList() {
+  const box = $("#items"); box.innerHTML = "";
+  const list = posts.filter(p => filter === "all" || p.status === filter || (filter === "new" && p.status === "failed") || (filter === "replied" && p.status === "queued"));
+  if (!list.length) box.innerHTML = '<div class="empty">ありません</div>';
+  for (const p of list) {
+    const d = document.createElement("div");
+    d.className = "item" + (cur && cur.id === p.id ? " sel" : "");
+    d.innerHTML = `<div class="ph"></div><div><div class="nm"></div><div class="tm"></div><span class="badge b-${p.status}">${LABEL[p.status]}</span></div>`;
+    d.querySelector(".nm").textContent = p.name; d.querySelector(".tm").textContent = p.time;
+    if (!p.error) cropOf(p).then(u => { const i = document.createElement("img"); i.src = u; d.querySelector(".ph").replaceWith(i); }).catch(() => {});
+    d.onclick = () => select(p);
+    box.appendChild(d);
+  }
+}
+document.querySelectorAll(".filter button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".filter button").forEach(x => x.classList.toggle("on", x === b));
+  filter = b.dataset.f; renderList();
+});
+
+// 「今すぐ取り込む」: 取り込みの Actions を動かして、終わったら読み直す
+$("#reload").onclick = async () => {
+  const b = $("#reload"); b.disabled = true;
+  try {
+    const since = new Date(Date.now() - 5000).toISOString();
+    await gh(`${repo(INB)}/actions/workflows/fetch.yml/dispatches`, { method: "POST", body: { ref: BRANCH } });
+    for (let i = 0; i < 60; i++) {
+      b.textContent = "取り込み中… " + (i * 3) + "秒";
+      await sleep(3000);
+      const runs = await gh(`${repo(INB)}/actions/workflows/fetch.yml/runs?per_page=3&event=workflow_dispatch`);
+      const r = (runs.workflow_runs || []).find(x => x.created_at >= since.slice(0, 19));
+      if (r && r.status === "completed") { if (r.conclusion !== "success") alert("取り込みに失敗しました（GitHub の Actions を見てください）"); break; }
+    }
+  } catch (e) { alert("取り込みを始められませんでした: " + e.message); }
+  b.disabled = false; b.textContent = "今すぐ取り込む";
+  loadPosts();
+};
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// ---------------------------------------------------------------- detail
+async function select(p, keepPaint) {
+  const painting = keepPaint && $("#paint") && $("#paint").classList.contains("show");
+  cur = p; renderList();
+  if (painting) return;
+  const det = $("#detail"); det.innerHTML = ""; det.appendChild($("#tplDetail").content.cloneNode(true));
+  $("#name").value = p.name;
+  $("#meta").textContent = `${p.user ? "@" + p.user + "　" : ""}${p.time}${p.text ? "　「" + p.text + "」" : ""}`;
+  redoMode = null;
+  if (p.error) { $("#noteBox").innerHTML = '<div class="note"></div>'; $("#noteBox .note").textContent = "写真を取り込めませんでした: " + p.error; return; }
+  cropOf(p).then(u => { if (cur === p) $("#letterImg").src = u; });
+  loadPhoto(p).then(() => { if (cur === p) $("#photo").src = photoURL[p.id]; });
+  $("#skipBtn").textContent = p.status === "skipped" ? "スキップを戻す" : "スキップ（返信しない）";
+  $("#skipBtn").onclick = async () => {
+    $("#skipBtn").disabled = true;
+    try { await updateState(s => { const k = new Set(s.skipped || []); p.status === "skipped" ? k.delete(p.id) : k.add(p.id); s.skipped = [...k]; }); } catch (e) { alert(e.message); }
+    await loadPosts();
+  };
+  if (p.status === "failed") {
+    const f = await getJSON(PUB, queue.failed[p.id], {}).catch(() => ({ data: {} }));
+    $("#noteBox").innerHTML = '<div class="note"></div>';
+    $("#noteBox .note").textContent = "前回の投稿は失敗しました。もう一度投稿できます。\n" + (f.data.error || "");
+  }
+  if (p.status === "queued") {
+    $("#doneNote").textContent = "投稿を受け付けました。GitHub で処理中です（2〜3分）";
+    ["#startPaint", "#skipBtn", "#fixCrop"].forEach(s => $(s).style.display = "none");
+  }
+  if (p.status === "replied") {
+    $("#doneNote").textContent = `返信済み（番号 ${p.entry}）`; $("#skipBtn").style.display = "none"; $("#fixCrop").style.display = "none";
+    $("#replyTitle").textContent = `送ったお返事（番号 ${p.entry}）`;
+    gh(`${repo(PUB)}/contents/src/reply_${String(p.entry).padStart(3, "0")}.png?ref=${BRANCH}`, { raw: "blob" })
+      .then(b => { if (cur === p) $("#replyImg").src = URL.createObjectURL(b); });
+    $("#replyCard").style.display = "";
+    $("#startPaint").style.display = "none";
+    $("#redoBlank").style.display = ""; $("#redoOver").style.display = "";
+    const open = mode => { redoMode = mode; $("#paint").classList.add("show"); $("#redoBlank").disabled = $("#redoOver").disabled = true; initPaint(); $("#paint").scrollIntoView({ behavior: "smooth" }); };
+    $("#redoBlank").onclick = () => open("blank");
+    $("#redoOver").onclick = () => open("over");
+  }
+  $("#fixCrop").onclick = () => cropMode(true);
+  $("#cropCancel").onclick = () => cropMode(false);
+  $("#cropAuto").onclick = () => saveCorners(null);
+  $("#cropApply").onclick = () => saveCorners(handles);
+  $("#startPaint").onclick = () => { $("#paint").classList.add("show"); $("#startPaint").disabled = true; initPaint(); $("#paint").scrollIntoView({ behavior: "smooth" }); };
+}
+async function saveCorners(c) {
+  const p = cur;
+  $("#cropApply").disabled = $("#cropAuto").disabled = true;
+  try {
+    await updateState(s => { s.corners = s.corners || {}; if (c) s.corners[p.id] = c.map(h => [Math.round(h[0] * 10) / 10, Math.round(h[1] * 10) / 10]); else delete s.corners[p.id]; });
+    p.corners = c ? c.map(h => [h[0], h[1]]) : p.autoCorners;
+    delete cropURL[p.id];
+    $("#letterImg").src = await cropOf(p); cropMode(false); renderList();
+  } catch (e) { alert(e.message); }
+  if ($("#cropApply")) $("#cropApply").disabled = $("#cropAuto").disabled = false;
+}
+
+// ---- crop handles on the original photo
+let handles = null, dragIdx = -1;
+function cropMode(on) {
+  $("#cropBar").style.display = on ? "flex" : "none";
+  const svg = $("#photoSvg"); svg.innerHTML = "";
+  if (!on) { handles = null; return; }
+  handles = cur.corners.map(c => [c[0], c[1]]);
+  svg.setAttribute("viewBox", `0 0 ${cur.w} ${cur.h}`);
+  drawHandles();
+}
+function drawHandles() {
+  const svg = $("#photoSvg"), r = Math.max(cur.w, cur.h) / 45;
+  svg.innerHTML = `<polygon points="${handles.map(h => h.join(",")).join(" ")}" fill="rgba(232,196,140,.15)" stroke="#e8c48c" stroke-width="${r / 3}"/>` +
+    handles.map((h, i) => `<circle data-i="${i}" cx="${h[0]}" cy="${h[1]}" r="${r}" fill="#e8c48c" stroke="#182226" stroke-width="${r / 4}" style="cursor:move"/>`).join("");
+  svg.querySelectorAll("circle").forEach(c => c.onpointerdown = e => { e.preventDefault(); dragIdx = +c.dataset.i; try { svg.setPointerCapture(e.pointerId); } catch (_) {} });
+  svg.onpointermove = e => {
+    if (dragIdx < 0) return;
+    const b = svg.getBoundingClientRect();
+    handles[dragIdx] = [Math.max(0, Math.min(cur.w, (e.clientX - b.left) / b.width * cur.w)), Math.max(0, Math.min(cur.h, (e.clientY - b.top) / b.height * cur.h))];
+    drawHandles();
+  };
+  svg.onpointerup = svg.onpointercancel = () => dragIdx = -1;
+}
+
+// ---------------------------------------------------------------- paint (pressure)
+const COLORS = ["#3a2f28", "#b03a32", "#2f5ea8", "#3f8a4a", "#d98a1c", "#8a4fb0"];
+let ink, bg, color = COLORS[0], tool = "pen", undoStack = [], redoStack = [], stroke = null;
+function initPaint() {
+  bg = $("#bgCv").getContext("2d"); ink = $("#inkCv").getContext("2d", { willReadFrequently: true });
+  undoStack = []; redoStack = [];
+  drawPaper();
+  $("#colors").innerHTML = "";
+  COLORS.forEach(c => { const b = document.createElement("button"); b.className = "sw" + (c === color ? " on" : ""); b.style.background = c;
+    b.onclick = () => { color = c; setTool("pen"); document.querySelectorAll(".sw").forEach(x => x.classList.toggle("on", x === b)); }; $("#colors").appendChild(b); });
+  $("#toolPen").onclick = () => setTool("pen"); $("#toolEraser").onclick = () => setTool("eraser");
+  $("#undo").onclick = undo; $("#redo").onclick = redo;
+  $("#clear").onclick = () => { if (confirm("お返事を全部消しますか？")) { snapshot(); ink.clearRect(0, 0, 1020, 680); } };
+  $("#lines").onchange = drawPaper;
+  $("#postBtn").onclick = openModal;
+  const cv = $("#inkCv");
+  cv.onpointerdown = e => { e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (_) {} snapshot(); stroke = { last: pos(e), lastW: width(e) }; dot(stroke.last, stroke.lastW); };
+  cv.onpointermove = e => {
+    showPressure(e);
+    if (!stroke) return;
+    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+    for (const ev of (evs.length ? evs : [e])) segment(pos(ev), width(ev));
+  };
+  cv.onpointerup = cv.onpointercancel = () => stroke = null;
+  document.onkeydown = e => { if ((e.ctrlKey || e.metaKey) && e.key === "z") { e.preventDefault(); undo(); } if ((e.ctrlKey || e.metaKey) && e.key === "y") { e.preventDefault(); redo(); } };
+}
+function setTool(t) { tool = t; $("#toolPen").classList.toggle("on", t === "pen"); $("#toolEraser").classList.toggle("on", t === "eraser"); }
+let redoMode = null;   // null = 新しく返信 / "blank" = 白紙から描き直す / "over" = 前のお返事に描き足す
+function drawPaper() {
+  if (redoMode === "over") {   // 前のお返事（紙＋インク込みの画像）を下に敷く。消しゴムで消せるのは今回描いた線だけ
+    const im = new Image(); im.onload = () => bg.drawImage(im, 0, 0, 1020, 680); im.src = $("#replyImg").src;
+    return;
+  }
+  bg.fillStyle = "#fffaf0"; bg.fillRect(0, 0, 1020, 680);
+  if ($("#lines").checked) { bg.strokeStyle = "#e6dccb"; bg.lineWidth = 2; for (let y = 120; y < 660; y += 62) { bg.beginPath(); bg.moveTo(50, y); bg.lineTo(970, y); bg.stroke(); } }
+}
+function pos(e) { const b = $("#inkCv").getBoundingClientRect(); return [(e.clientX - b.left) / b.width * 1020, (e.clientY - b.top) / b.height * 680]; }
+function pressureOf(e) { return e.pointerType === "pen" ? (e.pressure || 0) : 0.5; }
+function width(e) { const s = +$("#size").value, p = pressureOf(e); return tool === "eraser" ? s * 2.5 : Math.max(0.6, s * (0.15 + 1.1 * p)); }
+function showPressure(e) { $("#pressure div").style.width = (pressureOf(e) * 100) + "%"; $("#ptype").textContent = e.pointerType === "pen" ? "ペン" : e.pointerType === "touch" ? "指" : "マウス"; }
+function style() { ink.globalCompositeOperation = tool === "eraser" ? "destination-out" : "source-over"; ink.strokeStyle = ink.fillStyle = color; ink.lineCap = "round"; ink.lineJoin = "round"; }
+function dot(p, w) { style(); ink.beginPath(); ink.arc(p[0], p[1], w / 2, 0, Math.PI * 2); ink.fill(); }
+function segment(p, w) {
+  const a = stroke.last, d = Math.hypot(p[0] - a[0], p[1] - a[1]);
+  if (d < 0.5) return;
+  const n = Math.max(1, Math.ceil(d / 2)); style();          // split long moves so the width follows the pressure
+  for (let i = 1; i <= n; i++) {
+    const t = i / n, x = a[0] + (p[0] - a[0]) * t, y = a[1] + (p[1] - a[1]) * t, ww = stroke.lastW + (w - stroke.lastW) * t;
+    const px = a[0] + (p[0] - a[0]) * (i - 1) / n, py = a[1] + (p[1] - a[1]) * (i - 1) / n;
+    ink.lineWidth = ww; ink.beginPath(); ink.moveTo(px, py); ink.lineTo(x, y); ink.stroke();
+  }
+  stroke.last = p; stroke.lastW = w;
+}
+function snapshot() { undoStack.push(ink.getImageData(0, 0, 1020, 680)); if (undoStack.length > 40) undoStack.shift(); redoStack = []; }
+function undo() { if (!undoStack.length) return; redoStack.push(ink.getImageData(0, 0, 1020, 680)); ink.putImageData(undoStack.pop(), 0, 0); }
+function redo() { if (!redoStack.length) return; undoStack.push(ink.getImageData(0, 0, 1020, 680)); ink.putImageData(redoStack.pop(), 0, 0); }
+function replyPNG() {
+  const c = document.createElement("canvas"); c.width = 1020; c.height = 680; const g = c.getContext("2d");
+  g.drawImage($("#bgCv"), 0, 0); g.drawImage($("#inkCv"), 0, 0); return c.toDataURL("image/png");
+}
+function inkEmpty() { const d = ink.getImageData(0, 0, 1020, 680).data; for (let i = 3; i < d.length; i += 4) if (d[i]) return false; return true; }
+
+// ---------------------------------------------------------------- post
+function openModal() {
+  const name = $("#name").value.trim();
+  if (!name) return alert("宛名を入れてください");
+  if (inkEmpty()) return alert(redoMode === "over" ? "まだ何も描き足していません" : "お返事がまだ白紙です");
+  if (!redoMode) {
+    if (entries.some(e => e.msg === cur.id)) return alert("この投稿にはもう返信しています");
+    const today = new Date(), recent = entries.filter(e => e.to.trim() === name && Math.abs(today - new Date(e.date + "T00:00:00+09:00")) < DAYS * 864e5);
+    if (recent.length && !confirm(`「${name}」さんには ${recent.map(e => e.date + "（番号 " + e.id + "）").join("、")} にもお返事しています（7日以内）。それでも投稿しますか？`)) return;
+  }
+  $("#pvLetter").src = $("#letterImg").src; $("#pvReply").src = replyPNG(); $("#pvName").textContent = name + " さんへ";
+  $("#dcWrap").style.display = redoMode ? "none" : "";
+  $("#pvH").textContent = redoMode ? `番号 ${cur.entry} のお返事を、これに差し替えますか？` : "この内容で投稿しますか？";
+  $("#pvLog").style.display = "none"; $("#pvGo").disabled = false; $("#pvGo").textContent = redoMode ? "差し替える" : "投稿";
+  $("#pvCancel").textContent = "やめる"; $("#pvCancel").onclick = () => $("#modal").classList.remove("show");
+  $("#modal").classList.add("show");
+  $("#pvGo").onclick = send;
+}
+$("#pvCancel").onclick = () => $("#modal").classList.remove("show");
+const pngB64 = url => url.split(",")[1];
+async function send() {
+  const p = cur, name = $("#name").value.trim(), op = redoMode ? "redo" : "add";
+  $("#pvGo").disabled = true; $("#pvGo").textContent = "送っています…";
+  const log = $("#pvLog"); log.style.display = "block"; log.textContent = "GitHub に送っています…";
+  try {
+    if (name !== p.author || (state.names || {})[p.id]) await updateState(s => { s.names = s.names || {}; s.names[p.id] = name; });
+    const qid = `${Date.now()}_${op}_${p.id}`;
+    const req = op === "add" ? { op, id: p.id, msg: p.msg, name, notify: $("#pvDiscord").checked } : { op, id: p.id, name };
+    const files = [{ path: `queue/${qid}.json`, b64: textToB64(JSON.stringify(req, null, 1) + "\n") }, { path: `queue/${qid}_reply.png`, b64: pngB64($("#pvReply").src) }];
+    if (op === "add") files.push({ path: `queue/${qid}_letter.png`, b64: pngB64($("#pvLetter").src) });
+    await commitFiles(PUB, files, `${op === "add" ? "queue reply" : "queue redo"} (${name})`);
+    log.textContent = "受け付けました。GitHub で掲示板を作り直しています…";
+    $("#pvCancel").textContent = "閉じる";
+    $("#pvCancel").onclick = () => { $("#modal").classList.remove("show"); cur = null; $("#detail").innerHTML = '<div class="empty">投稿しました。次のお手紙を選んでください</div>'; loadPosts(); };
+    // 処理が終わるのを待つ（閉じても処理は進む）
+    for (let i = 0; i < 60; i++) {
+      await sleep(5000);
+      if (!$("#modal").classList.contains("show")) return;
+      const left = await listDir(PUB, "queue");
+      if (left.some(f => f.name === qid + ".json")) { log.textContent = "受け付けました。GitHub で掲示板を作り直しています… " + ((i + 1) * 5) + "秒"; continue; }
+      const failed = await listDir(PUB, "queue/failed");
+      if (failed.some(f => f.name === qid + ".json")) {
+        const f = await getJSON(PUB, "queue/failed/" + qid + ".json", {});
+        log.textContent = "失敗しました:\n" + (f.data.error || ""); $("#pvGo").textContent = "失敗"; return;
+      }
+      const e = (await getJSON(PUB, "entries.json", { entries: [] })).data.entries.find(x => x.msg === p.id);
+      log.textContent = `掲示板に載せました（番号 ${e ? e.id : "?"}）。ワールドには1〜2分で反映されます。` + (req.notify ? "\nDiscord にもお知らせしました。" : "");
+      $("#pvGo").textContent = op === "add" ? "投稿しました" : "差し替えました";
+      return;
+    }
+    log.textContent += "\nまだ処理中です。あとで一覧を読み直して確かめてください。";
+  } catch (e) { log.textContent = "失敗しました:\n" + e.message; $("#pvGo").disabled = false; $("#pvGo").textContent = "もう一度"; }
+}
+
+// ---------------------------------------------------------------- board (pins)
+function visibleIds() {   // add_reply.py の visible() と同じ: 新しい 15 組（ピン以外）+ ピン留め
+  const es = entries.slice().sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id);
+  const normal = es.filter(e => !e.pinned).slice(-SHOW);
+  return new Set([...normal, ...es.filter(e => e.pinned)].map(e => e.id));
+}
+$("#tabBoard").onclick = async () => {
+  $("#tabBoard").classList.add("on"); $("#tabPosts").classList.remove("on"); $("#list").style.display = "none";
+  const det = $("#detail"); det.innerHTML = '<div class="empty">読み込み中…</div>';
+  try { await loadAll(); } catch (e) { det.innerHTML = '<div class="empty">読み込めませんでした<br>' + esc(e.message) + '</div>'; return; }
+  const shown = visibleIds();
+  det.innerHTML = `<div id="board"><p class="hint">掲示板に載るのは新しい15組＋ピン留めした組です。ピン留めを変えると GitHub で掲示板が作り直されます（2〜3分）。</p><table><tr><th>番号</th><th>お手紙</th><th>お返事</th><th>宛名</th><th>日付</th><th>掲示板</th><th></th></tr></table></div>`;
+  const t = det.querySelector("table");
+  for (const e of entries.slice().reverse()) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${e.id}</td><td><img></td><td><img></td><td></td><td>${esc(e.date)}</td><td>${shown.has(e.id) ? "表示中" : "表示外"}</td><td><button>${e.pinned ? "ピン留め解除" : "ピン留め"}</button></td>`;
+    tr.children[3].textContent = e.to;
+    const imgs = tr.querySelectorAll("img");
+    [e.letter, e.reply].forEach((path, i) => gh(`${repo(PUB)}/contents/${path}?ref=${BRANCH}`, { raw: "blob" }).then(b => imgs[i].src = URL.createObjectURL(b)).catch(() => {}));
+    tr.querySelector("button").onclick = async ev => {
+      ev.target.disabled = true; ev.target.textContent = "送っています…";
+      const op = e.pinned ? "unpin" : "pin", qid = `${Date.now()}_${op}_${e.id}`;
+      try { await commitFiles(PUB, [{ path: `queue/${qid}.json`, b64: textToB64(JSON.stringify({ op, entry: e.id }) + "\n") }], `queue ${op} ${e.id}`); ev.target.textContent = "受け付けました（2〜3分で反映）"; }
+      catch (x) { alert(x.message); ev.target.disabled = false; ev.target.textContent = op === "pin" ? "ピン留め" : "ピン留め解除"; }
+    };
+    t.appendChild(tr);
+  }
+};
+$("#tabPosts").onclick = () => { $("#tabPosts").classList.add("on"); $("#tabBoard").classList.remove("on"); $("#list").style.display = ""; cur ? select(cur) : ($("#detail").innerHTML = '<div class="empty">左からお手紙を選んでください</div>'); };
+
+TOKEN ? loadPosts() : showLogin();
+</script>
+</body>
+</html>
