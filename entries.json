@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "next_id": 7,
+  "next_id": 8,
   "entries": [
     {"id": 0, "to": "chakapo", "date": "2026-12-18", "letter": "src/letter_000.png", "reply": "src/reply_000.png"},
     {"id": 1, "to": "chakapo", "date": "2026-12-18", "letter": "src/letter_001.png", "reply": "src/reply_001.png", "msg": "1583470669050413116_0"},
@@ -8,11 +8,12 @@
     {"id": 3, "to": "chakapo", "date": "2026-12-18", "letter": "src/letter_003.png", "reply": "src/reply_003.png", "msg": "1583499836672446565_0"},
     {"id": 4, "to": "NONAME", "date": "2026-12-20", "letter": "src/letter_004.png", "reply": "src/reply_004.png", "msg": "1583896179018833981_0"},
     {"id": 5, "to": "ナマコ爆散", "date": "2026-12-20", "letter": "src/letter_005.png", "reply": "src/reply_005.png", "msg": "1583894971587493931_0"},
-    {"id": 6, "to": "貝", "date": "2026-12-20", "letter": "src/letter_006.png", "reply": "src/reply_006.png", "msg": "1584184068487122945_0"}
+    {"id": 6, "to": "貝", "date": "2026-12-20", "letter": "src/letter_006.png", "reply": "src/reply_006.png", "msg": "1584184068487122945_0"},
+    {"id": 7, "to": "みるく白玉練乳づけ", "date": "2026-12-20", "letter": "src/letter_007.png", "reply": "src/reply_007.png", "msg": "1584193156407238666_0"}
   ],
   "pages": [
     {"rev": 7, "sha": "c165abfc1e5b088a3c063324cd2c6b0c4145b645"},
     {"rev": 5, "sha": "8491e8accc45671777e6f24201bdfb552676774f"},
-    {"rev": 1, "sha": "cae782cdd22ed9abcb9d847c8169fd417a26cc70"}
+    {"rev": 2, "sha": "3aaefc8009b2911d7c586c0bcbdbc1d46ebdb124"}
   ]
 }
